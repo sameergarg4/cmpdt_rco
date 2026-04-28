@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant Component
+    participant HttpClient
+    participant AuthInterceptor
+    participant ErrorInterceptor
+    participant API
+
+    Component->>HttpClient: http.get('/api/...')
+    HttpClient->>AuthInterceptor: intercept(request)
+    AuthInterceptor->>AuthInterceptor: Attach Bearer token (MSAL)
+    AuthInterceptor->>ErrorInterceptor: forward
+    ErrorInterceptor->>API: HTTP Request
+    API-->>ErrorInterceptor: Response / Error
+    ErrorInterceptor-->>Component: Pass through or handle 401/500

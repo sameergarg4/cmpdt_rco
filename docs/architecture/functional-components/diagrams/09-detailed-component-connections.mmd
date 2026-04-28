@@ -1,0 +1,226 @@
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#0058A3', 'primaryTextColor': '#ffffff', 'primaryBorderColor': '#004f93', 'lineColor': '#444444', 'secondaryColor': '#FFD700', 'tertiaryColor': '#f4f4f4', 'fontFamily': 'Segoe UI, Arial, sans-serif', 'fontSize': '13px'}, 'flowchart': {'curve': 'basis', 'nodeSpacing': 50, 'rankSpacing': 70}}}%%
+
+graph TB
+
+  %% ═════════════════════════════════════════════════════════════
+  %% EXTERNAL IDENTITY & MESSAGING
+  %% ═════════════════════════════════════════════════════════════
+  subgraph EXT["☁️  External Services"]
+    direction LR
+    AAD["🔐 Azure AD<br/>(Microsoft Identity)"]
+    SG["📧 SendGrid<br/>Email API"]
+    MSG["👥 Microsoft Graph API<br/>(User Directory)"]
+  end
+
+  %% ═════════════════════════════════════════════════════════════
+  %% USER-FACING TOOLS (Angular SPA)
+  %% ═════════════════════════════════════════════════════════════
+  subgraph SPA["🖥️  Angular SPA — MainUIApp (Browser)"]
+    direction TB
+
+    subgraph TOOLS["▶ User-Facing Tools"]
+      direction TB
+      SR["📋 Store Requests<br/>layout/requests/"]
+      SDT["📜 SDT Requests<br/>layout/sdtrequests/"]
+      CMPSIM["🏗️ CMP Simulation<br/>layout/cmp-simulation/"]
+      PARK["🅿️ Parking Simulation<br/>layout/parking-simulation/"]
+      STRTS["📐 StRtS Simulation<br/>layout/simulationinsight/"]
+      CAP["📊 Capacity Assessment<br/>layout/capacity-assessment/"]
+      SAT["📝 Site Assessment (SAT)<br/>layout/questionnaire/"]
+      REP["📈 Reports & Insights<br/>layout/cmpdt-report/"]
+    end
+
+    subgraph ADMIN["▶ Admin / Config"]
+      direction LR
+      MDADM["⚙️ Master Data Admin<br/>layout/parameters/ , poc-form/"]
+      USRADM["👤 User Management<br/>layout/users/"]
+    end
+
+    AUTH["🔑 MSAL Auth<br/>jwt.service.ts"]
+  end
+
+  %% ═════════════════════════════════════════════════════════════
+  %% BACKEND APIs (Independent Docker containers)
+  %% ═════════════════════════════════════════════════════════════
+  subgraph APIS["⚙️  Backend APIs (Independent Docker Containers)"]
+    direction TB
+
+    subgraph RMAPI["🟦 Request Management API"]
+      direction TB
+      RM_CTRL["Controllers:<br/>NewStoreRequests · SDTRequests<br/>Calculation · CMPTemplate<br/>MasterData · Admin · FileUpload<br/>Sendgrid · CMPDimensionReport<br/>StRtsSimulation · CMPDTInsights<br/>StepActionAdmin · StoreRequestStatus"]
+      RM_SVC["Services:<br/>CacheService · CommentService<br/>MasterDataService · CMPTemplateService<br/>CalculationFormulaService<br/>ParameterAreaService · SplitShareService<br/>StRtsSimulationService<br/>EmailContentService · ExceptionLogService"]
+      RM_INF["Infrastructure:<br/>CosmosCmpContext (EF Core Cosmos)<br/>DimensionSqlDbContext (EF Core SQL)<br/>CloudTableManager (Table Storage)"]
+    end
+
+    subgraph SATAPI["🟪 Site Assessment API"]
+      direction TB
+      SAT_CTRL["Controllers:<br/>AssessmentController<br/>QuestionarieController<br/>SiteDetailsController<br/>ResponseOptionsController<br/>FileUpload / Upload"]
+      SAT_SVC["Services:<br/>QuestionService<br/>AssessmentService<br/>SiteDetailsService<br/>ResponseOptionsService<br/>ProjectService"]
+      SAT_INF["CloudManager (Blob)<br/>Cosmos SDK"]
+    end
+
+    subgraph UMAPI["🟧 User Management API"]
+      direction TB
+      UM_CTRL["Controllers:<br/>MyDirectoryController<br/>ExceptionLogController"]
+      UM_SVC["Services:<br/>MS Graph integration<br/>(Services / Data layer)"]
+    end
+  end
+
+  %% ═════════════════════════════════════════════════════════════
+  %% BACKGROUND JOBS (Functions + WebJobs)
+  %% ═════════════════════════════════════════════════════════════
+  subgraph BG["⏱️  Background Processing"]
+    direction TB
+    CALCFN["🧮 Calculation Function<br/>(Azure Function)<br/>Functions/Calculation/<br/>Calculate.cs"]
+    AAWJ["🗄️ AutoArchive WebJob<br/>WebJobs/AutoArchiveStoreRequest/<br/>Program.cs"]
+    AEFN["✉️ Archive Email Notification<br/>(Azure Function + WebJob)<br/>AutoArchiveNotification.cs<br/>WebJobs/ArchiveEmailNotification/"]
+  end
+
+  %% ═════════════════════════════════════════════════════════════
+  %% DATA STORES
+  %% ═════════════════════════════════════════════════════════════
+  subgraph DATA["🗄️  Azure Data Stores"]
+    direction TB
+
+    subgraph COSMOS["Cosmos DB — CMPDBPROD<br/>(cosmos-weu-cmp.documents.azure.com)"]
+      direction TB
+      C1[("📄 Requests<br/>(store requests)")]
+      C2[("📄 SDTRequests<br/>(legacy SDT data)")]
+      C3[("📄 Calculations<br/>(output cache)")]
+      C4[("📄 QuestionResponse<br/>(SAT questions)")]
+      C5[("📄 Assessment<br/>(SAT assessments)")]
+    end
+
+    subgraph SQLDB["Azure SQL — cmpdev3"]
+      direction TB
+      S1[("🗃️ DimensioningData<br/>Newstorerequest<br/>StoreRequestsxStatus<br/>GroupAccess · Statuses<br/>CustomerMeetingPoints<br/>ProjectType · RequestorxCountry<br/>+ 5 more tables")]
+    end
+
+    subgraph TABLES["Azure Table Storage — weucmpazstorage"]
+      direction TB
+      T1[("📋 Master Data<br/>MasterDataConfigurations<br/>CMPTemplateConfigurations<br/>CalculationFormulas<br/>CalculatedFieldData<br/>ParameterAreaData<br/>SplitShareData<br/>StorageVolumeSpaceParams<br/>StRtsSimulation · StepAction<br/>AutoEmailContent · ExceptionLog<br/>+ 7 more tables")]
+    end
+
+    BLOB[("📁 Azure Blob Storage<br/>(File uploads<br/>+ StRtS_Simulation.xlsx template)")]
+  end
+
+  %% ═════════════════════════════════════════════════════════════
+  %% AUTH FLOW
+  %% ═════════════════════════════════════════════════════════════
+  AUTH -.->|"MSAL OAuth2 / OIDC<br/>token acquisition"| AAD
+  AAD -.->|"JWT Bearer<br/>(user + role claims)"| AUTH
+
+  %% ═════════════════════════════════════════════════════════════
+  %% SPA → BACKEND APIs
+  %% ═════════════════════════════════════════════════════════════
+  SR   -->|"HTTP REST (JWT)<br/>api/newstorerequests<br/>api/fileupload<br/>api/stepactionadmin"| RM_CTRL
+  SDT  -->|"HTTP REST (JWT)<br/>api/sdtrequests"| RM_CTRL
+  CMPSIM -->|"HTTP REST (JWT)<br/>api/masterdata/*<br/>api/cmptemplate/*<br/>api/calculation/result<br/>api/calculation/cache/*<br/>api/calculatedfield"| RM_CTRL
+  PARK -->|"HTTP REST (JWT)<br/>api/calculation/result<br/>api/newstorerequests/<br/>genarateSimulationeExcel"| RM_CTRL
+  STRTS -->|"HTTP REST (JWT)<br/>api/strtssimulation/*<br/>api/CMPDTInsights/getinsightdata<br/>api/masterdata/ORGANIZATION"| RM_CTRL
+  CAP  -->|"HTTP REST (JWT)<br/>api/strtssimulation/savestrtssimulation<br/>api/strtssimulation/generateexceldata<br/>api/calculation/result<br/>api/requestorcountrymapping/*"| RM_CTRL
+  REP  -->|"HTTP REST (JWT)<br/>api/cmpdimensionreport<br/>api/CMPDTInsights"| RM_CTRL
+  MDADM -->|"HTTP REST (JWT)<br/>api/admin/*<br/>api/masterdata/*<br/>api/cmptemplate/*"| RM_CTRL
+
+  SAT  -->|"HTTP REST (JWT)<br/>assessments · questionnaire<br/>sitedetails · responseoptions<br/>fileupload"| SAT_CTRL
+
+  USRADM -->|"HTTP REST (JWT)<br/>directory/userconfigroles<br/>directory/users"| UM_CTRL
+  SR -->|"HTTP REST (JWT)<br/>reads user role<br/>directory/userconfigroles"| UM_CTRL
+
+  %% ═════════════════════════════════════════════════════════════
+  %% CROSS-COMPONENT SPA LINKS (IMPORTANT)
+  %% ═════════════════════════════════════════════════════════════
+  CAP ==>|"✦ CROSS-COMPONENT ✦<br/>Capacity Assessment saves<br/>output into StRtS store<br/>via api/strtssimulation/<br/>savestrtssimulation"| STRTS
+
+  %% ═════════════════════════════════════════════════════════════
+  %% REQUEST MGMT API INTERNAL FLOW
+  %% ═════════════════════════════════════════════════════════════
+  RM_CTRL --> RM_SVC
+  RM_SVC --> RM_INF
+
+  %% ═════════════════════════════════════════════════════════════
+  %% REQUEST MGMT API → DATA STORES
+  %% ═════════════════════════════════════════════════════════════
+  RM_INF -->|"EF Core Cosmos provider<br/>read/write requests"| C1
+  RM_INF -->|"EF Core Cosmos<br/>read legacy SDT data"| C2
+  RM_INF -->|"EF Core Cosmos<br/>read/write output cache"| C3
+  RM_INF -->|"EF Core SQL provider<br/>dimensioning · status · groups"| S1
+  RM_INF -->|"Azure Storage SDK<br/>master data · formulas<br/>templates · parameters<br/>email content · logs"| T1
+  RM_CTRL -->|"Azure Storage SDK<br/>upload/download files<br/>read StRtS Excel template"| BLOB
+  RM_CTRL -->|"SendGrid SDK<br/>status-change emails"| SG
+
+  %% ═════════════════════════════════════════════════════════════
+  %% SAT API → DATA STORES
+  %% ═════════════════════════════════════════════════════════════
+  SAT_CTRL --> SAT_SVC
+  SAT_SVC --> SAT_INF
+  SAT_INF -->|"Cosmos SDK<br/>questionnaire data"| C4
+  SAT_INF -->|"Cosmos SDK<br/>assessment records"| C5
+  SAT_INF -->|"Azure Storage SDK<br/>site documents"| BLOB
+
+  %% ═════════════════════════════════════════════════════════════
+  %% USER MGMT API → MS GRAPH
+  %% ═════════════════════════════════════════════════════════════
+  UM_CTRL --> UM_SVC
+  UM_SVC -->|"Microsoft Graph SDK<br/>users · groups · roles"| MSG
+  MSG -.->|"delegates to"| AAD
+
+  %% ═════════════════════════════════════════════════════════════
+  %% CALCULATION FUNCTION FLOW
+  %% ═════════════════════════════════════════════════════════════
+  C1 -.->|"triggers / reads<br/>pending request"| CALCFN
+  CALCFN -->|"writes calculation<br/>output document"| C3
+  CALCFN -->|"reads formulas,<br/>parameters, split shares,<br/>volume params"| T1
+  CALCFN -->|"ADO.NET / EF Core<br/>read/write<br/>DimensioningData"| S1
+
+  %% ═════════════════════════════════════════════════════════════
+  %% AUTO ARCHIVE WEBJOB FLOW
+  %% ═════════════════════════════════════════════════════════════
+  C1 -.->|"scheduled read<br/>eligible-for-archive"| AAWJ
+  AAWJ -->|"update archive flag"| C1
+  AAWJ -->|"sync archive status<br/>to SQL"| S1
+
+  %% ═════════════════════════════════════════════════════════════
+  %% ARCHIVE EMAIL FLOW
+  %% ═════════════════════════════════════════════════════════════
+  C1 -.->|"read archived<br/>requests"| AEFN
+  AEFN -->|"read email template<br/>AutoEmailContent"| T1
+  AEFN -->|"send archive emails"| SG
+
+  %% ═════════════════════════════════════════════════════════════
+  %% DOWNSTREAM CONSUMERS of Calculation results
+  %% ═════════════════════════════════════════════════════════════
+  C3 -.->|"read cached calculation<br/>(for display)"| RM_INF
+  S1 -.->|"read dimensioning data<br/>(for reports)"| RM_INF
+
+  %% ═════════════════════════════════════════════════════════════
+  %% STYLES
+  %% ═════════════════════════════════════════════════════════════
+  classDef spaTool fill:#0096C7,stroke:#005577,color:#fff,font-weight:bold
+  classDef spaAdmin fill:#2D6A4F,stroke:#1b4332,color:#fff,font-weight:bold
+  classDef spaAuth fill:#0058A3,stroke:#003f7a,color:#fff,font-weight:bold
+  classDef api fill:#005F73,stroke:#003842,color:#fff
+  classDef apiSat fill:#6A4C93,stroke:#4a3070,color:#fff
+  classDef apiUm fill:#D67B1E,stroke:#a85b0f,color:#fff
+  classDef bg fill:#7B2CBF,stroke:#5a1a8f,color:#fff,font-weight:bold
+  classDef cosmos fill:#1B4332,stroke:#0d2b1f,color:#fff
+  classDef sql fill:#264653,stroke:#1a2f3a,color:#fff
+  classDef tables fill:#2A9D8F,stroke:#1c6f66,color:#fff
+  classDef blob fill:#457B9D,stroke:#2d5269,color:#fff
+  classDef ext fill:#BB3E03,stroke:#8a2c02,color:#fff,font-weight:bold
+
+  class SR,SDT,CMPSIM,PARK,STRTS,CAP,SAT,REP spaTool
+  class MDADM,USRADM spaAdmin
+  class AUTH spaAuth
+  class RM_CTRL,RM_SVC,RM_INF api
+  class SAT_CTRL,SAT_SVC,SAT_INF apiSat
+  class UM_CTRL,UM_SVC apiUm
+  class CALCFN,AAWJ,AEFN bg
+  class C1,C2,C3,C4,C5 cosmos
+  class S1 sql
+  class T1 tables
+  class BLOB blob
+  class AAD,SG,MSG ext
+
+  %% Styled cross-component link
+  linkStyle 9 stroke:#e63946,stroke-width:4px,color:#e63946

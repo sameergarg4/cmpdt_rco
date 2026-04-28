@@ -1,0 +1,121 @@
+flowchart TB
+    %% ── SDT (Legacy) ──────────────────────────────────────────────
+    subgraph SDT["🏪 SDT — Store Dimensioning Tool (Legacy / Predecessor)"]
+        direction TB
+        SDT_UI["Classic Web UI"]
+        SDT_DB[("SQL Database\n(Legacy Store Data)")]
+        SDT_UI --> SDT_DB
+    end
+
+    %% ── Migration ─────────────────────────────────────────────────
+    subgraph Migration["🔄 Data Migration"]
+        direction LR
+        SDTDBMigration["SDTDBMigration\n(.NET Tool)"]
+        CMPDataMigration["CMPDataMigration\n(.NET Tool)"]
+    end
+
+    %% ── CMPDT Platform ────────────────────────────────────────────
+    subgraph CMPDT["🌐 CMPDT — Customer Meeting Point Dimensioning Tool (Current System)"]
+        direction TB
+
+        subgraph Frontend["Frontend"]
+            Angular["Angular 9 SPA\n(MainUIApp/ClientApp)\n• Store Requests\n• CMP Simulation\n• Capacity Assessment\n• Parking Simulation\n• Admin / Master Data\n• Reports & Insights"]
+        end
+
+        subgraph APIs["Backend APIs (Azure App Services)"]
+            ReqAPI["Request Management API\n(RequestManagement/API)\n• NewStoreRequests\n• SDTRequests\n• Templates & Components\n• Calculations\n• File Uploads\n• Email\n• Master Data"]
+            SiteAPI["Site Assessment API\n(SiteAssessmentAPI)\n• Questionnaires\n• Site Assessments\n• File Uploads"]
+            UserAPI["User Management API\n(UserManagement/API)\n• Directory Lookup\n• Exception Logging"]
+        end
+
+        subgraph Background["Background Processing"]
+            CalcFn["Azure Function\nCalculation"]
+            ArchFn["Azure Function\nArchive Email Notification"]
+            AutoArchJob["WebJob\nAutoArchive Store Request"]
+            ArchEmailJob["WebJob\nArchive Email Notification"]
+        end
+    end
+
+    %% ── Data Stores ───────────────────────────────────────────────
+    subgraph DataStores["☁️ Azure Data Stores"]
+        direction TB
+
+        subgraph CosmosDB["Azure Cosmos DB — CMPDBPROD"]
+            C1[("Requests\n(CMP request docs + comments)")]
+            C2[("SDTRequests\n(legacy SDT docs)")]
+            C3[("Calculations\n(output cache)")]
+            C4[("QuestionResponse\n(SAT question bank)")]
+            C5[("Assessment\n(site assessment records)")]
+        end
+
+        SQL[("Azure SQL Database\ncmpdev3\n(relational metadata,\ncalculations, logs)")]
+
+        TableStorage[("Azure Table Storage\n• Master Data\n• CMP Templates\n• Components\n• Calc Formulas")]
+
+        BlobStorage[("Azure Blob Storage\n• user-files\n• sat-user-files")]
+    end
+
+    %% ── External Services ─────────────────────────────────────────
+    subgraph External["🔗 External Services"]
+        AzureAD["Azure Active Directory\n(Azure AD)\nIdentity & Auth"]
+        SendGrid["SendGrid\nEmail Notifications"]
+        AppInsights["Application Insights\nTelemetry & Logging"]
+        MsGraph["Microsoft Graph API\nUser Directory"]
+    end
+
+    %% ── Connections: Migration ────────────────────────────────────
+    SDT_DB -->|"Historical data\nmigrated once"| SDTDBMigration
+    SDTDBMigration -->|"Writes to"| C2
+    CMPDataMigration -->|"Migrates CMP\nrequest data"| C1
+
+    %% ── Connections: SDT → CMPDT evolution ───────────────────────
+    SDT -.->|"Succeeded by"| CMPDT
+
+    %% ── Connections: Frontend ↔ Auth ─────────────────────────────
+    Angular <-->|"OAuth2 / MSAL\nLogin & Token"| AzureAD
+
+    %% ── Connections: Frontend ↔ APIs ─────────────────────────────
+    Angular -->|"REST"| ReqAPI
+    Angular -->|"REST"| SiteAPI
+    Angular -->|"REST"| UserAPI
+
+    %% ── Connections: APIs → Data ─────────────────────────────────
+    ReqAPI --> C1
+    ReqAPI --> C2
+    ReqAPI --> C3
+    ReqAPI --> SQL
+    ReqAPI --> TableStorage
+    ReqAPI --> BlobStorage
+    ReqAPI -->|"Send email"| SendGrid
+    ReqAPI --> AppInsights
+
+    SiteAPI --> C4
+    SiteAPI --> C5
+    SiteAPI --> BlobStorage
+    SiteAPI --> AppInsights
+
+    UserAPI -->|"Query users"| MsGraph
+    MsGraph --> AzureAD
+    UserAPI --> SQL
+
+    %% ── Connections: Background → Data ───────────────────────────
+    CalcFn --> C3
+    CalcFn --> SQL
+    CalcFn --> TableStorage
+
+    ArchFn -->|"Send email"| SendGrid
+    ArchFn --> C1
+
+    AutoArchJob --> C1
+    AutoArchJob --> SQL
+
+    ArchEmailJob -->|"Send email"| SendGrid
+    ArchEmailJob --> C1
+
+    %% ── Styling ───────────────────────────────────────────────────
+    style SDT fill:#f5e6cc,stroke:#c8963e,color:#000
+    style Migration fill:#fff4e6,stroke:#c8963e,color:#000
+    style CMPDT fill:#e6f0ff,stroke:#2563eb,color:#000
+    style DataStores fill:#e6ffe6,stroke:#16a34a,color:#000
+    style External fill:#f5e6ff,stroke:#7c3aed,color:#000
+    style CosmosDB fill:#d1fae5,stroke:#059669,color:#000

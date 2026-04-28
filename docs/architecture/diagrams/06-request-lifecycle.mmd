@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant FE as Angular Frontend
+    participant API as Request Management API
+    participant SQL as Azure SQL
+    participant Cosmos as Azure Cosmos DB
+    participant Blob as Azure Blob Storage
+    participant SG as SendGrid
+
+    FE->>API: POST /NewStoreRequests (request payload)
+    API->>Cosmos: Insert request document
+    API->>SQL: Insert relational metadata / status record
+    API-->>FE: 201 Created (request ID)
+
+    FE->>API: POST /FileUpload (attach files)
+    API->>Blob: Upload file to user-files container
+    API-->>FE: File URL
+
+    Note over API,SG: On status change
+    API->>SG: Send notification email

@@ -1,0 +1,41 @@
+graph TB
+    subgraph Angular["Angular SPA - src/app"]
+        AppModule["AppModule\n(app.module.ts)"]
+        AppRouter["AppRoutingModule\n(app-routing.module.ts)"]
+        MSALGuard["MsalGuard\n(Azure AD)"]
+
+        subgraph LazyModules["Lazy-loaded Modules"]
+            LayoutMod["LayoutModule\n(main authenticated shell)"]
+            SignupMod["SignupModule"]
+            RoleMod["RoleSelectionModule\n(access denied)"]
+            ErrorMod["ServerErrorModule"]
+            NotFoundMod["NotFoundModule"]
+        end
+
+        subgraph LayoutPages["Feature Pages inside LayoutModule"]
+            Home["Home / Dashboard"]
+            Requests["New Store Requests"]
+            SDTRequests["SDT Requests"]
+            CMPComp["CMP Components"]
+            CMPSim["CMP Simulation"]
+            Questionnaire["Questionnaire / SAT"]
+            CapAssess["Capacity Assessment"]
+            Archive["Archive Requests"]
+            Reports["Reports"]
+            AdminPages["Admin Pages"]
+            UserPages["User & Org Pages"]
+        end
+
+        subgraph Shared["Shared Layer"]
+            Services["Services"]
+            Interceptors["HTTP Interceptors"]
+            Models["Models / Interfaces"]
+            Guards["Guards (CanDeactivate)"]
+            AuthModule["Auth Module (MSAL config)"]
+        end
+    end
+
+    AppModule --> AppRouter
+    AppRouter -->|canActivate: MsalGuard| LazyModules
+    LayoutMod --> LayoutPages
+    LayoutPages --> Shared

@@ -1,0 +1,53 @@
+graph LR
+    subgraph APIs["Backend APIs"]
+        ReqAPI["Request Management API"]
+        SiteAPI["Site Assessment API"]
+        UserAPI["User Management API"]
+        CalcFn["Calculation Function"]
+        WebJob["AutoArchive WebJob"]
+    end
+
+    subgraph SQL["Azure SQL Database (cmpdev3)"]
+        StoreReq["StoreRequests"]
+        Calculations["Calculations"]
+        ExcLogs["ExceptionLogs"]
+        StatusTbl["RequestStatuses"]
+    end
+
+    subgraph Cosmos["Azure Cosmos DB (CMPDBPROD)"]
+        ReqContainer["Requests\n(CMP request docs + comments)"]
+        SDTContainer["SDTRequests\n(SDT request docs)"]
+        CalcContainer["Calculations\n(calculation output cache)"]
+        QuestionsCont["QuestionResponse\n(SAT question bank)"]
+        AssessContainer["Assessment\n(site assessment records)"]
+    end
+
+    subgraph TableStore["Azure Table Storage"]
+        MasterDataTbl["MasterData tables"]
+        CMPTemplateTbl["CMPTemplate tables"]
+        ComponentsTbl["Components tables"]
+        CalcFormulaTbl["CalculationFormula tables"]
+    end
+
+    subgraph BlobStore["Azure Blob Storage"]
+        UserFiles["user-files container"]
+        SATFiles["sat-user-files container"]
+    end
+
+    ReqAPI --> SQL
+    ReqAPI --> Cosmos
+    ReqAPI --> TableStore
+    ReqAPI --> BlobStore
+
+    SiteAPI --> QuestionsCont
+    SiteAPI --> AssessContainer
+    SiteAPI --> SATFiles
+
+    UserAPI --> ExcLogs
+
+    CalcFn --> CalcContainer
+    CalcFn --> SQL
+    CalcFn --> TableStore
+
+    WebJob --> ReqContainer
+    WebJob --> SQL

@@ -1,0 +1,149 @@
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#EAF2FB', 'primaryTextColor': '#1A365D', 'primaryBorderColor': '#4A90E2', 'lineColor': '#7A7A7A', 'fontFamily': 'Segoe UI, Arial, sans-serif', 'fontSize': '13px', 'clusterBkg': '#F7F9FC', 'clusterBorder': '#B8C4D1'}, 'flowchart': {'curve': 'basis', 'nodeSpacing': 50, 'rankSpacing': 70}}}%%
+
+graph TB
+
+  %% ══════════════════════════════════════════════════════
+  %%  USER + FRONTEND
+  %% ══════════════════════════════════════════════════════
+  USER["👤 User<br/>clicks <b>Calculate</b>"]
+
+  subgraph FE["🖥️  Frontend — capacity-assessment.component.ts"]
+    direction TB
+    BTN["📍 HTML button<br/>(click)='calculate(1)'<br/><i>component.html : 696</i>"]
+    CALC_FN["🧩 calculate(index)<br/><i>component.ts : 956</i><br/>────────<br/>1. Validate form<br/>2. Build ~150 params into this.parmas<br/>   [{type:'strtsdecimal', name, value}, ...]<br/>3. Wrap in strtsObj<br/>   {formulaType:'STRTS', model:[...]}"]
+    HTTP_POST["📡 httpService.post(<br/>  api/calculation/result,<br/>  strtsObj)<br/><i>component.ts : 1426</i>"]
+    SUB["🔁 .subscribe(data =>)<br/>reads labelled values:<br/>data.filter(x =>x.labelName==='SRSpaceNeed')<br/>data.filter(x =>x.labelName==='MHSpaceNeed')<br/>… fills output grid"]
+
+    BTN --> CALC_FN --> HTTP_POST
+  end
+
+  USER --> BTN
+
+  %% ══════════════════════════════════════════════════════
+  %%  BACKEND — CALCULATION CONTROLLER
+  %% ══════════════════════════════════════════════════════
+  subgraph API["⚙️  Request Management API — CalculationController.cs"]
+    direction TB
+
+    EP["🟦 POST /api/calculation/result<br/>GetCalculations(calculationReq)<br/><i>line 946</i>"]
+
+    subgraph LOAD["📥 Load all master data (lines 950–956)"]
+      direction TB
+      L1["_listSplitShare = splitShareDataService.GetActiveList('SPLIT')"]
+      L2["_listParamArea = parameterAreaService.GetActiveData('PARAMS')"]
+      L3["_listStorageParams = storageVolumeSpaceService.GetList()"]
+      L4["_listNewStorageParams = newStorageVolumeSpaceService.GetList()"]
+      L5["_listMasterCalculatedFields = calculatedFieldService.GetListAsync('CFIELD')"]
+      L6["_activeops = templateDataService.GetActiveCalculations('FUNOP')"]
+      L7["_listModel = calculationReq.Model<br/>(the ~150 params from SPA)"]
+    end
+
+    BRANCH{"🔀 switch calculationReq.FormulaType"}
+    STRTS_BRANCH["🟦 FormulaType == 'STRTS'<br/><i>line 1186</i>"]
+
+    subgraph PASS1["🔄 PASS 1 — Interim Formulas"]
+      direction TB
+      P1A["var interimFieldStrts =<br/>_listMasterCalculatedFields<br/>.Where(x => x.IsStRtS)"]
+      P1B["ForEach(y):<br/>&nbsp;&nbsp;result = EvaluateExpression(y.Formula)<br/>&nbsp;&nbsp;_listModel.Add({<br/>&nbsp;&nbsp;&nbsp;&nbsp;Name: y.ControlName,<br/>&nbsp;&nbsp;&nbsp;&nbsp;Value: result.Value,<br/>&nbsp;&nbsp;&nbsp;&nbsp;Type: 'decimal'<br/>&nbsp;&nbsp;})<br/>⚡ result fed back for Pass 2"]
+      P1A --> P1B
+    end
+
+    subgraph PASS2["🔄 PASS 2 — Output Formulas"]
+      direction TB
+      P2A["var addlFields =<br/>_activeops.Where(x =><br/>&nbsp;&nbsp;x.OutputType == 'STRTS')"]
+      P2B["ForEach(filed):<br/>&nbsp;&nbsp;result = EvaluateExpression(filed.Formula)<br/>&nbsp;&nbsp;result.LabelName = filed.Name<br/>&nbsp;&nbsp;result.Unit = filed.Unit<br/>&nbsp;&nbsp;result.OutputType = 'STRTS'<br/>&nbsp;&nbsp;calcResponse.Add(result)"]
+      P2A --> P2B
+    end
+
+    subgraph NCALC["🧮 EvaluateExpression(formula) — line 1219"]
+      direction TB
+      N1["Strip [ ] # from formula"]
+      N2["new NCalc.Expression(formula)"]
+      N3["For each TemplateModel in _listModel:<br/>bind exp.Parameters[name] = typed value<br/>(strtsdecimal/decimal/param/split/svsp…)"]
+      N4["Register custom functions:<br/>Ceiling(x, step)<br/>Round(x, places)<br/>IfError(a, b)"]
+      N5["exp.Evaluate()"]
+      N6{"✓ success?"}
+      N_OK["return { Value = result }"]
+      N_ERR["catch (DivideByZero /<br/>ArgumentException / any)<br/>return { Value = 'N/A' }"]
+      N1 --> N2 --> N3 --> N4 --> N5 --> N6
+      N6 -- yes --> N_OK
+      N6 -- no  --> N_ERR
+    end
+
+    RESP["📤 return calcResponse<br/>[ {labelName, value, unit,<br/>&nbsp;&nbsp;&nbsp;outputType:'STRTS'}, ... ]"]
+
+    EP --> LOAD --> BRANCH --> STRTS_BRANCH --> PASS1 --> PASS2 --> RESP
+    P1B -.calls.-> NCALC
+    P2B -.calls.-> NCALC
+  end
+
+  HTTP_POST ==>|"HTTP POST<br/>JWT auth<br/>body: strtsObj"| EP
+  RESP ==>|"HTTP 200<br/>JSON array"| SUB
+
+  %% ══════════════════════════════════════════════════════
+  %%  DATA SOURCES — AZURE TABLE STORAGE
+  %% ══════════════════════════════════════════════════════
+  subgraph TS["🗄️  Azure Table Storage — account: weucmpazstorage"]
+    direction TB
+
+    T1[("📋 CalculatedFieldData<br/>PK='CFIELD'<br/>────────<br/>Name · ControlName · Formula<br/><b>IsStRtS</b> · IsAdditional · IsPortable<br/>Unit · SeqNumber · Active<br/>ParentCalculatedFieldId<br/><i>~150 rows with IsStRtS=true</i>")]
+
+    T2[("📋 CalculationFormulas<br/>PK='FUNOP'<br/>────────<br/>Name (→ labelName) · Formula<br/>Unit · <b>OutputType</b><br/>Active · SeqNumber<br/><i>~80 rows with OutputType='STRTS'</i>")]
+
+    T3[("📋 ParameterAreaData<br/>PK='PARAMS'<br/>────────<br/>ParameterAreaName<br/>RSSQM3One · RSSQM3Two<br/>RangeDefault · RangeRed1/2<br/>MaxDensity1/2 · Art2m2limit")]
+
+    T4[("📋 SplitShareData<br/>PK='SPLIT'<br/>────────<br/>ComponentName · RoomName<br/>RoomNumber<br/>SplitGlobal<br/>SplitGlobalwithGlasshouse")]
+
+    T5[("📋 StorageVolumeSpaceParams<br/>+ NewStorageVolumeSpaceParams<br/>────────<br/>Location1/2 · StorageM3One/Two<br/>BufferUtilizationRate<br/>Forklift · NoForklift")]
+  end
+
+  %% ══════════════════════════════════════════════════════
+  %%  TOKEN RESOLUTION (not used by STRTS branch today)
+  %% ══════════════════════════════════════════════════════
+  EXTR["🔎 extractParams(formula)<br/><i>line 1434 — walks formula for tokens</i><br/>────────<br/>[#Param#col#area] → _listModel + type='param'<br/>[#Split#room#WGH|GH] → type='split'<br/>[#SVSP#key#rowKey] → type='svsp'<br/><br/>⚠️ STRTS branch does NOT call this —<br/>tokens silently fail for StRtS formulas"]
+
+  %% ══════════════════════════════════════════════════════
+  %%  DATA WIRING
+  %% ══════════════════════════════════════════════════════
+  L5 -->|"GetAll via<br/>CalculatedFieldService<br/>+ CloudTableManager"| T1
+  L6 -->|"GetAllActiveData via<br/>CalculationFormulaService"| T2
+  L2 -->|"GetActiveData"| T3
+  L1 -->|"GetActiveList"| T4
+  L3 -->|"GetList"| T5
+  L4 -->|"GetList"| T5
+
+  T1 -.feeds interim<br/>formulas.-> P1A
+  T2 -.feeds output<br/>formulas.-> P2A
+  T3 -.optional<br/>lookups.-> EXTR
+  T4 -.optional<br/>lookups.-> EXTR
+  T5 -.optional<br/>lookups.-> EXTR
+  EXTR -.other branches<br/>only.- NCALC
+
+  %% ══════════════════════════════════════════════════════
+  %%  STYLING
+  %% ══════════════════════════════════════════════════════
+  classDef user fill:#FFE8CC,stroke:#E8833A,color:#5A3A0E,font-weight:bold
+  classDef fe fill:#D6EAFE,stroke:#4A90E2,color:#1A365D
+  classDef feMain fill:#AFCBFB,stroke:#2E6FCC,color:#0F2D5C,font-weight:bold
+  classDef ctrl fill:#FFE3B3,stroke:#D9892A,color:#5A3A0E,font-weight:bold
+  classDef pass fill:#FFF2CC,stroke:#D6B656,color:#6B5A12
+  classDef ncalc fill:#FCE4EC,stroke:#C2185B,color:#5A1A38
+  classDef data fill:#D5E8D4,stroke:#6AA55A,color:#1F4A14
+  classDef load fill:#E3F2FD,stroke:#6C8EBF,color:#1A365D
+  classDef decision fill:#FFF4E0,stroke:#D9892A,color:#5A3A0E,font-weight:bold
+  classDef warn fill:#F8CECC,stroke:#B85450,color:#5A1A18
+  classDef ok fill:#D5E8D4,stroke:#6AA55A,color:#1F4A14
+  classDef err fill:#F8CECC,stroke:#B85450,color:#5A1A18
+
+  class USER user
+  class BTN,SUB fe
+  class CALC_FN,HTTP_POST feMain
+  class EP,STRTS_BRANCH,RESP ctrl
+  class L1,L2,L3,L4,L5,L6,L7 load
+  class P1A,P1B,P2A,P2B pass
+  class N1,N2,N3,N4,N5 ncalc
+  class N_OK ok
+  class N_ERR err
+  class N6,BRANCH decision
+  class T1,T2,T3,T4,T5 data
+  class EXTR warn

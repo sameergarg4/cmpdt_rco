@@ -1,0 +1,175 @@
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#EAF2FB', 'primaryTextColor': '#1A365D', 'primaryBorderColor': '#4A90E2', 'lineColor': '#7A7A7A', 'fontFamily': 'Segoe UI, Arial, sans-serif', 'fontSize': '13px', 'clusterBkg': '#F7F9FC', 'clusterBorder': '#B8C4D1'}, 'flowchart': {'curve': 'basis', 'nodeSpacing': 55, 'rankSpacing': 75}}}%%
+
+graph TB
+
+  %% ═════════════════════════════════════════════════════════════
+  %%  USER
+  %% ═════════════════════════════════════════════════════════════
+  USER["👤 User<br/>Role: CAPACITYASSESSMENTUSER<br/>or DIMSPECIALIST"]
+
+  %% ═════════════════════════════════════════════════════════════
+  %%  FRONTEND (Angular SPA)
+  %% ═════════════════════════════════════════════════════════════
+  subgraph FE["🖥️  Frontend — Angular SPA<br/>URL: /capacity-assessment"]
+    direction TB
+    FE_ROUTE["📍 layout-routing.module.ts<br/>path: 'capacity-assessment'"]
+    FE_MOD["📦 capacity-assessment.module.ts"]
+    FE_RMOD["📦 capacity-assessment-routing.module.ts"]
+    FE_COMP["🧩 capacity-assessment.component.ts<br/>(2,502 lines)<br/>────────────<br/>• Holds full form state<br/>• Calls calculation API<br/>• Saves simulation<br/>• Generates Excel<br/>• Contains calculateRangeShowroom()<br/>  and calculateRangeMarkethall()<br/>  local helper math"]
+    FE_HTML["📄 capacity-assessment.component.html"]
+    FE_CSS["🎨 capacity-assessment.component.css"]
+    FE_SHARED_API["📡 shared/ApiService<br/>(httpService)"]
+    FE_SHARED_ENV["⚙️ environments/environment.ts<br/>requestmanagement_api_url"]
+    FE_ROLE["🔐 RoleSelectionService.ts<br/>isStRtSRole flag"]
+    FE_HEADER["📋 layout/components/header<br/>Menu item visible only<br/>when isStRtSRole = true"]
+
+    FE_ROUTE --> FE_MOD --> FE_RMOD --> FE_COMP
+    FE_COMP --> FE_HTML
+    FE_COMP --> FE_CSS
+    FE_COMP --> FE_SHARED_API
+    FE_COMP --> FE_SHARED_ENV
+    FE_ROLE --> FE_HEADER
+    FE_HEADER -.navigates to.-> FE_ROUTE
+  end
+
+  USER -->|"login via<br/>MSAL → Azure AD"| FE_HEADER
+
+  %% ═════════════════════════════════════════════════════════════
+  %%  REQUEST MANAGEMENT API — StRtS endpoints
+  %% ═════════════════════════════════════════════════════════════
+  subgraph API["⚙️  Request Management API<br/>(ASP.NET Core — independent container)"]
+    direction TB
+
+    subgraph STRTS_CTRL["🟦 StRtsSimulationController.cs (574 lines)"]
+      direction TB
+      EP1["POST /api/strtssimulation/<br/>savestrtssimulation"]
+      EP2["POST /api/strtssimulation/<br/>generateexceldata"]
+      EP3["GET /api/strtssimulation/<br/>listofsavedBucodes"]
+      EP4["GET /api/strtssimulation/{fieldvalue}<br/>(helper: removeCommaAndconvert)"]
+    end
+
+    subgraph CALC_CTRL["🟦 CalculationController.cs (shared)"]
+      direction TB
+      EP_CALC["POST /api/calculation/result<br/>branch: FormulaType == 'STRTS'"]
+      EP_CALC_DETAIL["• reads CalculatedFieldData<br/>  where IsStRtS = true<br/>• evaluates NCalc formulas<br/>• output labels:<br/>  SRSpaceNeed, MHSpaceNeed, etc."]
+      EP_CALC --> EP_CALC_DETAIL
+    end
+
+    STRTS_SVC["🧩 StRtsSimulationService.cs<br/>IStRtsSimulation interface<br/>────────<br/>AddorUpdateItemAsync()<br/>GetList()"]
+
+    ENTITY["📄 Core/Data/StRtsSimulationEntity.cs<br/>(TableEntity)<br/>────────<br/>PartitionKey='STRTS'<br/>RowKey=Guid<br/>Country · City · BusinessUnitCode<br/>CMPFormat · DataValidForFY<br/>InputData (JSON) · OutputData (JSON)"]
+
+    MODEL["📄 Core/Model/StRtsSimulation.cs<br/>(DTO sent from SPA)<br/>────────<br/>+ IsSaved flag"]
+
+    TABLE_MGR["🧩 Core/Data/CloudTableManager.cs<br/>(shared abstraction)"]
+
+    EP1 --> STRTS_SVC
+    EP3 --> STRTS_SVC
+    EP2 --> STRTS_SVC
+    STRTS_SVC --> TABLE_MGR
+    STRTS_SVC --- ENTITY
+    EP1 --- MODEL
+    EP2 --- MODEL
+
+    DI_PROG["⚙️ Program.cs / Startup.cs<br/>DI registration:<br/>AddTransient&lt;Func&lt;string,<br/>IStRtsSimulation&gt;&gt;"]
+    DI_PROG -.wires.-> STRTS_SVC
+  end
+
+  %% ═════════════════════════════════════════════════════════════
+  %%  DATA STORES
+  %% ═════════════════════════════════════════════════════════════
+  subgraph DATA["🗄️  Data Stores"]
+    direction TB
+
+    subgraph TS["Azure Table Storage<br/>account: weucmpazstorage"]
+      direction TB
+      T_STRTS[("📋 StRtsSimulation<br/>────<br/>PK=STRTS · RK=Guid<br/>one row per BUCode")]
+      T_CALCFORM[("📋 CalculationFormulas<br/>(shared)")]
+      T_CALCFIELD[("📋 CalculatedFieldData<br/>(shared — IsStRtS=true rows<br/>drive STRTS branch)")]
+      T_PARAM[("📋 ParameterAreaData<br/>(shared)")]
+      T_SPLIT[("📋 SplitShareData<br/>(shared)")]
+      T_SVSP[("📋 StorageVolumeSpaceParams<br/>(shared)")]
+    end
+
+    subgraph BLOB["Azure Blob Storage<br/>account: weucmpazstorage<br/>container: user-files"]
+      direction TB
+      B_XLSX[("📊 StRtS_Simulation.xlsx<br/>────<br/>Worksheets:<br/>• 'StRtS Input'<br/>• 'StRtS Output'<br/>Referenced by cell:<br/>C4, H4, C6, H6, C8,<br/>C14–H14, C16–H16,<br/>C21–H112, etc.<br/>(hundreds of fixed cells)")]
+    end
+
+    subgraph SQL["Azure SQL — cmpdev3"]
+      direction TB
+      SQL_COUNTRY[("🗃️ RequestorxCountry<br/>(countries + cities)")]
+    end
+  end
+
+  %% ═════════════════════════════════════════════════════════════
+  %%  FRONTEND → API CALLS (HTTP, JWT)
+  %% ═════════════════════════════════════════════════════════════
+  FE_COMP ==>|"① POST api/calculation/result<br/>body: {formulaType:'STRTS',<br/>model:[ {type:'strtsdecimal',<br/>name,value} ... ]}<br/>returns: array of<br/>{labelName, value, unit}"| EP_CALC
+
+  FE_COMP ==>|"② GET api/strtssimulation/<br/>listofsavedBucodes<br/>returns: string[] BU codes"| EP3
+
+  FE_COMP ==>|"③ POST api/strtssimulation/<br/>savestrtssimulation<br/>body: StRtsSimulation DTO<br/>(Country, City, BUCode,<br/>CMPFormat, FY,<br/>InputData JSON, OutputData JSON)"| EP1
+
+  FE_COMP ==>|"④ POST api/strtssimulation/<br/>generateexceldata<br/>body: StRtsSimulation DTO<br/>returns: .xlsx binary stream"| EP2
+
+  FE_COMP -->|"GET api/requestorcountrymapping/<br/>countries/<br/>cities/"| SQL_COUNTRY
+
+  %% ═════════════════════════════════════════════════════════════
+  %%  API → DATA (reads/writes)
+  %% ═════════════════════════════════════════════════════════════
+  EP1 -->|"WRITE row<br/>(insert or update)"| T_STRTS
+  EP3 -->|"READ all rows<br/>→ distinct BU codes"| T_STRTS
+  EP2 -->|"READ row<br/>by BusinessUnitCode"| T_STRTS
+
+  EP2 -->|"READ template<br/>(BlobClient.GetBlockBlobReference)<br/>'StRtS_Simulation.xlsx'"| B_XLSX
+  EP2 -->|"⚠️ writes values<br/>directly into Excel<br/>(ClosedXML)<br/>returns stream"| B_XLSX
+
+  EP_CALC -->|"READ formulas<br/>IsStRtS=true"| T_CALCFIELD
+  EP_CALC -->|"READ STRTS-type<br/>calculation formulas"| T_CALCFORM
+  EP_CALC -.optional.-> T_PARAM
+  EP_CALC -.optional.-> T_SPLIT
+  EP_CALC -.optional.-> T_SVSP
+
+  EP4 -.helper only.-> EP2
+
+  %% ═════════════════════════════════════════════════════════════
+  %%  SHARED WITH OTHER COMPONENTS
+  %% ═════════════════════════════════════════════════════════════
+  subgraph SHARED["🔗 Shared with other components"]
+    direction TB
+    SH1["CalculationController<br/>also serves:<br/>• CMP Simulation<br/>• Parking Simulation<br/>• New Store Requests"]
+    SH2["CalculatedFieldData table<br/>also used by<br/>CMP Simulation flow<br/>(IsStRtS column isolates<br/>StRtS-specific rules)"]
+    SH3["CloudTableManager<br/>generic — used by<br/>ALL Table Storage services"]
+    SH4["Blob container 'user-files'<br/>shared with<br/>Request file uploads"]
+  end
+
+  EP_CALC -.shared.-> SH1
+  T_CALCFIELD -.shared.-> SH2
+  TABLE_MGR -.shared.-> SH3
+  B_XLSX -.shared container.-> SH4
+
+  %% ═════════════════════════════════════════════════════════════
+  %%  STYLES
+  %% ═════════════════════════════════════════════════════════════
+  classDef user fill:#FFE8CC,stroke:#E8833A,color:#5A3A0E,font-weight:bold
+  classDef fe fill:#D6EAFE,stroke:#4A90E2,color:#1A365D
+  classDef feComp fill:#AFCBFB,stroke:#2E6FCC,color:#0F2D5C,font-weight:bold
+  classDef ctrl fill:#FFE3B3,stroke:#D9892A,color:#5A3A0E,font-weight:bold
+  classDef svc fill:#FFF2CC,stroke:#D6B656,color:#6B5A12
+  classDef data fill:#D5E8D4,stroke:#6AA55A,color:#1F4A14
+  classDef blob fill:#DAE8FC,stroke:#6C8EBF,color:#1A365D
+  classDef sql fill:#E1D5E7,stroke:#9673A6,color:#3D2A55
+  classDef shared fill:#F8CECC,stroke:#B85450,color:#5A1A18
+  classDef config fill:#F0F0F0,stroke:#888888,color:#333333
+
+  class USER user
+  class FE_ROUTE,FE_MOD,FE_RMOD,FE_HTML,FE_CSS,FE_SHARED_API,FE_SHARED_ENV,FE_ROLE,FE_HEADER fe
+  class FE_COMP feComp
+  class EP1,EP2,EP3,EP4,EP_CALC,EP_CALC_DETAIL ctrl
+  class STRTS_SVC,TABLE_MGR,ENTITY,MODEL svc
+  class DI_PROG config
+  class T_STRTS,T_CALCFORM,T_CALCFIELD,T_PARAM,T_SPLIT,T_SVSP data
+  class B_XLSX blob
+  class SQL_COUNTRY sql
+  class SH1,SH2,SH3,SH4 shared

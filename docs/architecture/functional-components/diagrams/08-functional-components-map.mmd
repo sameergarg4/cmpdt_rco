@@ -1,0 +1,131 @@
+%%{init: {'theme': 'base', 'themeVariables': {'primaryColor': '#0058A3', 'primaryTextColor': '#ffffff', 'primaryBorderColor': '#004f93', 'lineColor': '#555555', 'secondaryColor': '#FFD700', 'tertiaryColor': '#f4f4f4', 'fontFamily': 'Segoe UI, Arial, sans-serif', 'fontSize': '14px'}}}%%
+
+graph TB
+
+  %% ─── EXTERNAL IDENTITY ───────────────────────────────────────
+  subgraph EXT["☁  External Services"]
+    direction TB
+    AAD["🔐 Azure AD\n(Microsoft Identity)"]
+    SG["📧 SendGrid\n(Email)"]
+    MSG["👥 Microsoft Graph\n(User Directory)"]
+  end
+
+  %% ─── ANGULAR SPA ─────────────────────────────────────────────
+  subgraph SPA["🖥  Angular SPA  (MainUIApp — Browser)"]
+    direction TB
+
+    subgraph TOOLS["User-Facing Tools"]
+      direction LR
+      T1["Store Requests"]
+      T2["SDT Requests"]
+      T3["CMP Simulation"]
+      T4["Parking Simulation"]
+      T5["StRtS Simulation"]
+      T6["SAT"]
+      T7["Capacity Assessment"]
+      T8["Reports & Insights"]
+    end
+
+    subgraph ADMIN["Admin & Config"]
+      direction LR
+      A1["Master Data Admin"]
+      A2["Templates / Formulas"]
+      A3["User Management"]
+    end
+
+    AUTH["MSAL Auth\n(jwt.service / graph.service)"]
+  end
+
+  %% ─── BACKEND APIS ────────────────────────────────────────────
+  subgraph APIS["⚙  Backend APIs  (Independent Docker Containers)"]
+    direction TB
+    RMAPI["Request Management API\n────────────────\nNewStoreRequestsController\nSDTRequestsController\nCalculationController\nCMPTemplateController\nMasterDataController\nAdminController\nFileUploadController\nSendgridMailAppController\nCMPDimensionReportController\nCMPDTInsightsController"]
+
+    SATAPI["Site Assessment API\n────────────────\nAssessmentController\nQuestionarieController\nSiteDetailsController\nResponseOptionsController\nFileUploadController"]
+
+    UMAPI["User Management API\n────────────────\nMyDirectoryController\nExceptionLogController"]
+  end
+
+  %% ─── BACKGROUND JOBS ─────────────────────────────────────────
+  subgraph BG["⏱  Background Jobs"]
+    direction TB
+    CALCFN["Calculation Function\n(Azure Function)\n────────────────\nCalculate.cs"]
+    AAWJ["AutoArchive WebJob\n────────────────\nProgram.cs"]
+    AEFN["Archive Email\n(Function + WebJob)\n────────────────\nAutoArchiveNotification.cs"]
+  end
+
+  %% ─── DATA STORES ─────────────────────────────────────────────
+  subgraph DATA["🗄  Data Stores  (Azure)"]
+    direction LR
+
+    subgraph COSMOS["Cosmos DB — CMPDBPROD"]
+      direction TB
+      C1[("Requests")]
+      C2[("SDTRequests")]
+      C3[("Calculations")]
+      C4[("QuestionResponse")]
+      C5[("Assessment")]
+    end
+
+    subgraph SQL["Azure SQL — cmpdev3"]
+      direction TB
+      S1[("DimensioningData\nNewstorerequest\nStoreRequestsxStatus\nGroupAccess\n...12 tables")]
+    end
+
+    subgraph TABLES["Azure Table Storage — weucmpazstorage"]
+      direction TB
+      TS1[("MasterDataConfigurations\nCalculationFormulas\nCMPTemplateConfigurations\nParameterAreaData\nAutoEmailContent\nExceptionLog\n...18 tables")]
+    end
+
+    BLOB[("Azure Blob Storage\n(Files / Attachments)")]
+  end
+
+  %% ─── SPA → APIS ──────────────────────────────────────────────
+  TOOLS -->|"HTTP REST\n(JWT Bearer)"| RMAPI
+  TOOLS -->|"HTTP REST\n(JWT Bearer)"| SATAPI
+  ADMIN -->|"HTTP REST\n(JWT Bearer)"| RMAPI
+  A3   -->|"HTTP REST\n(JWT Bearer)"| UMAPI
+  AUTH -->|"MSAL OAuth2\ntoken acquisition"| AAD
+
+  %% ─── APIS → DATA STORES ──────────────────────────────────────
+  RMAPI -->|"EF Core Cosmos\nRequests / SDTRequests"| C1
+  RMAPI -->|"EF Core Cosmos\nCalculations cache"| C3
+  RMAPI -->|"EF Core SQL"| S1
+  RMAPI -->|"Azure Storage SDK\nmaster data / formulas"| TS1
+  RMAPI -->|"Azure Storage SDK\nfile uploads"| BLOB
+  RMAPI -->|"SendGrid SDK"| SG
+
+  SATAPI -->|"Cosmos SDK\nQuestionResponse"| C4
+  SATAPI -->|"Cosmos SDK\nAssessment"| C5
+  SATAPI -->|"Azure Storage SDK\nfile uploads"| BLOB
+
+  UMAPI -->|"Graph SDK"| MSG
+
+  %% ─── BACKGROUND JOBS → DATA STORES ──────────────────────────
+  C1 -->|"triggers / reads"| CALCFN
+  CALCFN -->|"writes results"| C3
+  CALCFN -->|"reads formulas\n& parameters"| TS1
+  CALCFN -->|"reads/writes"| S1
+
+  C1 -->|"reads\n(scheduled)"| AAWJ
+  AAWJ -->|"updates\narchive status"| S1
+
+  C1 -->|"reads archived\nrequests"| AEFN
+  AEFN -->|"sends alerts"| SG
+
+  %% ─── STYLES ──────────────────────────────────────────────────
+  classDef spa fill:#0058A3,stroke:#003f7a,color:#fff
+  classDef api fill:#005F73,stroke:#004455,color:#fff
+  classDef bg  fill:#6A4C93,stroke:#4a3070,color:#fff
+  classDef db  fill:#1B4332,stroke:#0d2b1f,color:#fff
+  classDef ext fill:#BB3E03,stroke:#8a2c02,color:#fff
+  classDef tool fill:#0096C7,stroke:#006f94,color:#fff
+  classDef admin fill:#2D6A4F,stroke:#1b4332,color:#fff
+
+  class SPA,AUTH spa
+  class RMAPI,SATAPI,UMAPI api
+  class CALCFN,AAWJ,AEFN bg
+  class C1,C2,C3,C4,C5,S1,TS1,BLOB db
+  class AAD,SG,MSG ext
+  class T1,T2,T3,T4,T5,T6,T7,T8 tool
+  class A1,A2,A3 admin

@@ -1,0 +1,25 @@
+sequenceDiagram
+    participant User
+    participant Angular as Angular SPA
+    participant MsalGuard
+    participant AzureAD as Azure Active Directory
+    participant API as Backend API
+
+    User->>Angular: Navigate to protected route
+    Angular->>MsalGuard: canActivate()
+    MsalGuard->>MsalGuard: Check for cached token
+
+    alt No valid token
+        MsalGuard->>AzureAD: Redirect to Azure AD login
+        AzureAD-->>User: Login page
+        User->>AzureAD: Enter credentials
+        AzureAD-->>Angular: Return JWT access token + id token
+        Angular->>Angular: Cache token (MSAL cache)
+    end
+
+    MsalGuard-->>Angular: Route access granted
+    Angular->>Angular: HTTP Interceptor attaches Bearer token
+    Angular->>API: HTTP request + Authorization: Bearer token
+    API->>AzureAD: Validate token (JWKS endpoint)
+    AzureAD-->>API: Token valid / claims
+    API-->>Angular: Response data

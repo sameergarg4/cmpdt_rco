@@ -1,0 +1,137 @@
+graph LR
+    classDef input fill:#E3F2FD,stroke:#1565C0,color:#0D47A1
+    classDef output fill:#FFF3E0,stroke:#E65100,color:#BF360C
+    classDef config fill:#F3E5F5,stroke:#6A1B9A,color:#4A148C
+    classDef legacy fill:#ECEFF1,stroke:#546E7A,color:#263238
+    classDef legendNote fill:#FFFFFF,stroke:#000000,color:#000000
+
+    %% ---------- Legend ----------
+    subgraph LEGEND["LEGEND"]
+        direction TB
+        L_in["Input data<br/>(user-supplied / driving inputs)"]:::input
+        L_cfg["Config / Reference / Recipe<br/>(admin-managed inputs)"]:::config
+        L_out["Output data<br/>(produced by the system)"]:::output
+        L_leg["Legacy data<br/>(read-mostly, migrated)"]:::legacy
+        L_solid["Solid arrow ──▶<br/>direct relationship / FK / lookup"]:::legendNote
+        L_dashed["Dashed arrow ┄┄▶<br/>logical / derived / cross-cutting"]:::legendNote
+    end
+
+    %% ---------- Inputs: User Request Data ----------
+    subgraph ReqData["CMPDT Request (Input)"]
+        ReqDoc["Cosmos: Requests<br/>(request document + comments)"]:::input
+        ReqSql["SQL: Newstorerequest<br/>(relational metadata)"]:::input
+        AreaDet["SQL: StorerequestxAreadetails"]:::input
+        DynFld["SQL: StorerequestxDynamicfields"]:::input
+        StatusHist["SQL: StoreRequestsxStatus"]:::input
+        UploadMeta["SQL: StoreRequestxUploadedFiles"]:::output
+        UserFilesBlob["Blob: user-files"]:::input
+    end
+
+    %% ---------- Inputs: Reference / Master Data ----------
+    subgraph RefData["Reference & Master Data (Config)"]
+        MasterCfg["Table: MasterDataConfigurations<br/>+ CountryCityData"]:::config
+        CMPType["SQL: CustomerMeetingPoints"]:::config
+        ProjType["SQL: ProjectType"]:::config
+        StatusLkp["SQL: Statuses"]:::config
+        ReqCountry["SQL: RequestorxCountry"]:::config
+        GroupAcc["SQL: GroupAccess"]:::config
+        DispCol["SQL: DisplayColumns"]:::config
+        Tmpl["Table: CMPTemplateConfigurations"]:::config
+        Help["Table: ComponentHelptext"]:::config
+        Step["Table: StepAction"]:::config
+        EmailTmpl["Table: AutoEmailContent"]:::config
+        Downtime["Table: DowntimeLog"]:::config
+    end
+
+    %% ---------- Inputs: Calculation Recipe ----------
+    subgraph CalcRecipe["Calculation Recipe (Input - Formulas & Params)"]
+        Formulas["Table: CalculationFormulas"]:::config
+        CalcField["Table: CalculatedFieldData"]:::config
+        ParamArea["Table: ParameterAreaData"]:::config
+        Split["Table: SplitShareData"]:::config
+        VolSpace["Table: StorageVolumeSpaceParams<br/>+ NewStorageVolumeSpaceParams"]:::config
+        Comp["Table: MTComponentSubComponentPerecentage"]:::config
+        Food["Table: FoodSolutionRange"]:::config
+        StRtS["Table: StRtsSimulation"]:::config
+    end
+
+    %% ---------- Outputs: Calculation Results ----------
+    subgraph CalcOut["Calculation Results (Output)"]
+        OutCache["Cosmos: Calculations<br/>(OutputCache)"]:::output
+        DimData["SQL: DimensioningData"]:::output
+    end
+
+    %% ---------- Site Assessment ----------
+    subgraph SAT["Site Assessment"]
+        QBank["Cosmos: QuestionResponse<br/>(question bank - Input)"]:::input
+        QResp["Cosmos: QuestionResponse<br/>(responses - Output)"]:::output
+        Assess["Cosmos: Assessment<br/>(Output)"]:::output
+        SatBlob["Blob: sat-user-files"]:::input
+    end
+
+    %% ---------- Legacy ----------
+    subgraph Legacy["Legacy SDT"]
+        SDT["Cosmos: SDTRequests"]:::legacy
+    end
+
+    %% ---------- Observability ----------
+    subgraph Obs["Logs & Telemetry (Output)"]
+        ExLogTbl["Table: ExceptionLog"]:::output
+        ExLogSql["SQL: ExceptionLogs"]:::output
+        RU["Table: RUConsumptionLog"]:::output
+        AI["Application Insights"]:::output
+        Email["SendGrid (emails)"]:::output
+    end
+
+    %% ---------- Relationships: Request structure ----------
+    ReqDoc -. "1:1 by request ID" .-> ReqSql
+    ReqSql --> StatusHist
+    StatusHist --> StatusLkp
+    ReqSql --> AreaDet
+    ReqSql --> DynFld
+    ReqSql --> UploadMeta
+    UploadMeta -- "URL points to" --> UserFilesBlob
+    ReqSql --> CMPType
+    ReqSql --> ProjType
+    ReqDoc --> MasterCfg
+    ReqDoc --> Tmpl
+    Tmpl --> Help
+    Tmpl --> Comp
+
+    %% ---------- Relationships: Authorisation ----------
+    ReqCountry -. "filters who can see" .-> ReqDoc
+    GroupAcc -. "AAD group access" .-> ReqDoc
+
+    %% ---------- Relationships: Calculation pipeline ----------
+    ReqDoc -- "inputs" --> OutCache
+    AreaDet -- "inputs" --> OutCache
+    DynFld -- "inputs" --> OutCache
+    Formulas -- "recipe" --> OutCache
+    CalcField --> OutCache
+    ParamArea --> OutCache
+    Split --> OutCache
+    VolSpace --> OutCache
+    Comp --> OutCache
+    Food --> OutCache
+    StRtS --> OutCache
+    OutCache -- "finalised" --> DimData
+    DimData --> DispCol
+
+    %% ---------- Relationships: SAT ----------
+    QBank -- "answered into" --> QResp
+    QResp --> Assess
+    Assess -- "attaches" --> SatBlob
+
+    %% ---------- Relationships: Workflow / notifications ----------
+    Step -. "drives" .-> StatusHist
+    StatusHist -- "triggers" --> Email
+    EmailTmpl --> Email
+    Downtime -. "shown in UI banner" .-> ReqDoc
+
+    %% ---------- Legacy bridge ----------
+    SDT -. "read-only ref<br/>(separate endpoint)" .-> ReqDoc
+
+    %% ---------- Observability ----------
+    ReqDoc -. logs .-> ExLogTbl
+    ReqDoc -. logs .-> RU
+    ReqDoc -. telemetry .-> AI
